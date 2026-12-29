@@ -1,0 +1,22 @@
+name: scratch
+on: create
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: startsWith(github.ref_name, 'scratch-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: true }
+      - run: cargo test -p parquet --all-features --lib probe_pages -- --nocapture 2>&1 | grep -E "PROBE|panicked|error|test result" -A3
+  workspace:
+    if: startsWith(github.ref_name, 'scratch-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: true }
+      - run: cargo test --workspace > all.txt 2>&1 || (grep -E "FAILED|panicked|^error" -A5 all.txt | head -80; exit 1); grep "test result" all.txt
+      - run: cargo clippy --workspace --all-targets --all-features -- -D warnings

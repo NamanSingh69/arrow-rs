@@ -423,6 +423,31 @@ mod tests {
     use super::RecordReader;
 
     #[test]
+    fn probe_pages_without_values() {
+        let desc = parse_message_type("message test_schema { REQUIRED INT32 leaf; }")
+            .map(|t| SchemaDescriptor::new(Arc::new(t)))
+            .map(|s| s.column(0))
+            .unwrap();
+        for empty in 0..4 {
+            let page = |values: &[i32]| {
+                let mut pb = DataPageBuilderImpl::new(desc.clone(), values.len() as u32, true);
+                pb.add_values::<Int32Type>(Encoding::PLAIN, values);
+                pb.consume()
+            };
+            let mut pages = vec![page(&[1, 2])];
+            pages.extend((0..empty).map(|_| page(&[])));
+            pages.push(page(&[3, 4]));
+            let mut reader = RecordReader::<Int32Type>::new(desc.clone(), DEFAULT_BATCH_SIZE);
+            reader.set_page_reader(Box::new(InMemoryPageReader::new(pages.clone()))).unwrap();
+            let read = reader.read_records(4);
+            let mut reader = RecordReader::<Int32Type>::new(desc.clone(), DEFAULT_BATCH_SIZE);
+            reader.set_page_reader(Box::new(InMemoryPageReader::new(pages))).unwrap();
+            let skipped = reader.skip_records(3);
+            println!("PROBE empty={empty} read={read:?} of 4, skipped={skipped:?} of 3");
+        }
+    }
+
+    #[test]
     fn test_read_required_records() {
         // Construct column schema
         let message_type = "
