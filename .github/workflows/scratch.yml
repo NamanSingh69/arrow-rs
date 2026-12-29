@@ -1,0 +1,32 @@
+name: scratch
+on: create
+permissions:
+  contents: read
+jobs:
+  test:
+    if: startsWith(github.ref_name, 'scratch-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: true, fetch-depth: 3 }
+      - name: New tests with the fix
+        run: |
+          cargo test -p parquet --all-features --test arrow_reader pages_without_rows
+          cargo test -p parquet --all-features --lib scan_ranges
+      - name: New tests without the fix, must fail
+        run: |
+          sed -i 's/^        include_pages_without_rows(ranges, page_locations)$/        let _ = include_pages_without_rows; ranges/' parquet/src/arrow/arrow_reader/selection/mod.rs
+          git diff --stat
+          cargo test -p parquet --all-features --test arrow_reader --no-fail-fast pages_without_rows > red.txt 2>&1 || true
+          cargo test -p parquet --all-features --lib --no-fail-fast scan_ranges >> red.txt 2>&1 || true
+          grep -E "panicked|^test |test result|no matching|error" -A2 red.txt | cut -c1-400 | head -80
+          grep -q "test result: FAILED" red.txt
+          git checkout parquet/src
+      - name: All tests of parquet
+        run: cargo test -p parquet --all-features > all.txt 2>&1 || (tail -80 all.txt; exit 1); grep "test result" all.txt
+      - name: Style
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy -p parquet --all-targets --all-features -- -D warnings
+          RUSTDOCFLAGS="-Dwarnings" cargo doc -p parquet --no-deps --all-features --document-private-items
