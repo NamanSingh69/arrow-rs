@@ -1,0 +1,29 @@
+name: scratch
+on: create
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: startsWith(github.ref_name, 'scratch-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: true, fetch-depth: 3 }
+      - run: |
+          cargo test -p parquet --all-features --lib pages_without_values
+          cargo test -p parquet --all-features --test probe_rows -- --nocapture
+      - name: old code
+        run: |
+          py=python3
+          $py - <<'P'
+          f='parquet/src/column/reader.rs'; s=open(f).read()
+          a='while self.num_buffered_values == self.num_decoded_values {\n            if !self.read_new_page()? {\n                return Ok(false);\n            }\n        }\n        Ok(true)'
+          assert a in s
+          b='if self.num_buffered_values == self.num_decoded_values {\n            if !self.read_new_page()? {\n                return Ok(false);\n            }\n            return Ok(self.num_buffered_values != 0);\n        }\n        Ok(true)'
+          open(f,'w').write(s.replace(a,b))
+          P
+          cargo test -p parquet --all-features --lib pages_without_values > red.txt 2>&1 || true
+          cargo test -p parquet --all-features --test probe_rows -- --nocapture >> red.txt 2>&1 || true
+          grep -E "PROBE|panicked|test result|^error" -A3 red.txt
+          grep -q "test result: FAILED" red.txt
